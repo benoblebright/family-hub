@@ -30,11 +30,16 @@ function removeFamily(db: DB, familyId: string) {
 }
 
 // 만든 지 24시간이 지난 체험 가족방을 한 번에 몇 개씩 지운다 (체험하기를 누를 때마다 조금씩)
-export async function cleanupDemos(limit = 5) {
+// known: 이미 읽어 둔 가족 목록이 있으면 다시 읽지 않는다 (예약 실행). 지운 개수를 돌려준다.
+export async function cleanupDemos(limit = 5, known?: Family[]) {
   const cutoff = Date.now() - MAX_AGE_H * 3600_000;
   const old = (f: Family) => f.demo === true && new Date(f.createdAt ?? 0).getTime() < cutoff;
-  const families = firestoreEnabled()
-    ? (await getFirestore().collection("families").where("demo", "==", true).get()).docs.map((d) => d.data() as Family)
-    : (await readDB()).families;
-  for (const f of families.filter(old).slice(0, limit)) await updateDB((db) => removeFamily(db, f.id), f.id);
+  const families =
+    known ??
+    (firestoreEnabled()
+      ? (await getFirestore().collection("families").where("demo", "==", true).get()).docs.map((d) => d.data() as Family)
+      : (await readDB()).families);
+  const targets = families.filter(old).slice(0, limit);
+  for (const f of targets) await updateDB((db) => removeFamily(db, f.id), f.id);
+  return targets.length;
 }

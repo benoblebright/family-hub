@@ -31,8 +31,10 @@ function demoCheckins(familyId: string): { checkins: Checkin[]; events: SimEvent
 }
 
 // 데모 가족 1개 (0단계: 어머님 1가구)
+export const SEED_FAMILY_ID = "fam1";
+
 export function seed(): DB {
-  const familyId = "fam1";
+  const familyId = SEED_FAMILY_ID;
   const { checkins, events } = demoCheckins(familyId);
   return {
     families: [{ id: familyId, name: "엄마네 가족방", plan: "standard", status: "trial", createdAt: hoursFromNow(-24 * 21), simOffsetMin: 0 }],

@@ -44,6 +44,8 @@ function normalize(db: Partial<DB>): DB {
   return db as DB;
 }
 
+export const emptyDB = () => normalize({});
+
 // ---- 파일 저장소 ----
 
 async function readFile(): Promise<DB> {

@@ -10,9 +10,11 @@ export const RULES = {
   callAfterMin: 60, // 재문자 후 1시간 안에도 없으면 AI 확인콜
   alertAfterMin: 30, // 확인콜을 30분 안에 안 받으면 가족 알림
   smsMaxChars: 45, // 문자 한 통(단문)에 들어가는 길이 — 어떤 휴대폰에서도 잘리지 않게
+  maxLateMin: 90, // 실제 운영: 예약 실행이 이보다 늦으면 그날 안부 문자는 건너뛴다 (뒤늦게 몰아 보내지 않음)
 };
 
 const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
 const iso = (t: number) => new Date(t).toISOString();
 
 /** 가족별 가상 시계 (시뮬레이터 빨리감기 반영) */
@@ -42,7 +44,13 @@ export function openCheckin(db: DB, familyId: string, now: number): Checkin | un
 export function tick(db: DB, familyId: string, now: number) {
   const family = db.families.find((f) => f.id === familyId);
   if (!family) return;
-  const from = family.lastTick ? new Date(family.lastTick).getTime() : now;
+  const last = family.lastTick ? new Date(family.lastTick).getTime() : now;
+  // 실제 시간으로 도는 가족(시뮬레이터로 시계를 돌리지 않은 가족)은 "실제로 보낸 시각"을 남기고,
+  // 예약 실행이 멈췄다 돌아와도 지난 문자·재문자·알림을 몰아서 보내지 않는다.
+  // 시뮬레이터 가족은 빨리감기한 구간을 예정 시각대로 모두 재현한다.
+  const realtime = !family.simOffsetMin;
+  const from = realtime ? Math.max(last, now - RULES.maxLateMin * MIN) : last;
+  const stamp = (scheduled: number) => (realtime ? now : scheduled);
   const time = checkinTimeOf(db, familyId);
   const mom = momName(db, familyId);
 
@@ -51,25 +59,26 @@ export function tick(db: DB, familyId: string, now: number) {
     const send = kstAt(d, time).getTime();
     if (send <= from || send > now) continue;
     if (db.checkins.some((c) => c.familyId === familyId && c.date === d)) continue;
-    db.checkins.push({ id: newId(), familyId, date: d, sentAt: iso(send) });
-    pushEvent(db, familyId, send, "sms_out", `[가족방] ${mom}, 좋은 아침이에요. 오늘 기분은? 1좋아 2그냥 3별로`);
+    db.checkins.push({ id: newId(), familyId, date: d, sentAt: iso(stamp(send)) });
+    pushEvent(db, familyId, stamp(send), "sms_out", `[가족방] ${mom}, 좋은 아침이에요. 오늘 기분은? 1좋아 2그냥 3별로`);
   }
 
   // 2) 답이 없는 안부 문자: 재문자 → 확인콜 → 가족 알림
   for (const c of db.checkins.filter((x) => x.familyId === familyId && !x.answer && !x.callResult)) {
     const sent = new Date(c.sentAt).getTime();
+    if (realtime && now - sent > DAY) continue; // 하루 넘게 밀린 안부 문자는 뒤늦게 재문자·알림하지 않는다
     if (!c.resentAt && now >= sent + RULES.resendAfterMin * MIN) {
-      const t = sent + RULES.resendAfterMin * MIN;
+      const t = stamp(sent + RULES.resendAfterMin * MIN);
       c.resentAt = iso(t);
       pushEvent(db, familyId, t, "sms_out", `[가족방] ${mom}, 아직 답이 없어 다시 여쭤요. 1좋아 2그냥 3별로`);
     }
     if (c.resentAt && !c.callAt && now >= new Date(c.resentAt).getTime() + RULES.callAfterMin * MIN) {
-      const t = new Date(c.resentAt).getTime() + RULES.callAfterMin * MIN;
+      const t = stamp(new Date(c.resentAt).getTime() + RULES.callAfterMin * MIN);
       c.callAt = iso(t);
       pushEvent(db, familyId, t, "call_out", "📞 AI 확인콜 발신 — 재문자에도 1시간 동안 답이 없으셨어요");
     }
     if (c.callAt && !c.callResult && now >= new Date(c.callAt).getTime() + RULES.alertAfterMin * MIN) {
-      const t = new Date(c.callAt).getTime() + RULES.alertAfterMin * MIN;
+      const t = stamp(new Date(c.callAt).getTime() + RULES.alertAfterMin * MIN);
       c.callResult = "missed";
       c.alertedAt = iso(t);
       pushEvent(db, familyId, t, "alert", `⚠️ ${mom}께서 오늘 안부 문자와 확인콜에 모두 답이 없으세요. 누구든 한 분이 전화해 주세요.`);
@@ -161,6 +170,17 @@ export async function closeQuestionWithSummary(questionId: string, familyId?: st
     target.summary = summary;
     pushEvent(fresh, q.familyId, familyNow(family), "sms_out", `[가족방] ${summary.sms}`);
   }, q.familyId);
+}
+
+/** 예약 실행용: 지금 처리할 일이 있는가 — 가족 문서·부모님·최근 안부 문자·열린 질문만 담긴 작은 db로도 판단할 수 있다 */
+export function hasDueWork(db: DB, familyId: string, now: number) {
+  const f = db.families.find((x) => x.id === familyId);
+  if (!f) return false;
+  if (!f.lastTick) return true; // 기준 시각을 한 번 저장해야 한다
+  const draft = structuredClone(db);
+  tick(draft, familyId, now);
+  if (draft.events.length !== db.events.length) return true;
+  return db.questions.some((q) => q.familyId === familyId && q.status === "open" && new Date(q.deadline).getTime() <= now);
 }
 
 /** 페이지·액션 진입 시 호출: 시간 흐름 처리 + 마감된 질문 요약 */

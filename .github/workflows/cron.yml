@@ -1,0 +1,29 @@
+name: 안부 예약 실행
+
+# 5분마다 배포된 서비스의 예약 실행 주소를 부른다.
+# (Vercel 무료 요금제의 Cron은 하루 1번만 돼서, 자주 도는 쪽은 여기서 맡는다)
+# GitHub 예약은 몇 분씩 늦을 수 있고, 저장소에 60일 동안 활동이 없으면 자동으로 꺼진다.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: cron
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: 예약 실행 주소 호출
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          CRON_URL: ${{ vars.CRON_URL || 'https://family-hub-eight-mu.vercel.app/api/cron' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::warning::저장소 Secrets에 CRON_SECRET이 없어 건너뜁니다."
+            exit 0
+          fi
+          curl -fsS --retry 2 --max-time 90 -H "Authorization: Bearer $CRON_SECRET" "$CRON_URL"

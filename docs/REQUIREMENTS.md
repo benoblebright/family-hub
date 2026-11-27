@@ -57,9 +57,11 @@
 - N3 서버리스(Vercel)에서도 데이터가 유지되도록 파일이 아닌 Firestore에 저장한다.
 - N4 모바일 375px 폭에서 가로 스크롤 없이 쓸 수 있다.
 - N5 Claude API 키가 없거나 호출이 실패해도 규칙 기반 요약으로 동작한다.
+- N6 아무도 화면을 열지 않아도 안부 문자·재문자·확인콜·알림·질문 마감이 제때 처리된다(5분마다 예약 실행). 예약 실행이 90분 넘게 늦으면 그날 안부 문자는 건너뛰고, 지난 문자·알림을 몰아서 보내지 않는다.
 
 ## 5. 기술 구성
 - Next.js 15 (App Router, 서버 액션) + Vercel 배포, GitHub 연동
 - Firebase Firestore(asia-northeast3 서울) + Cloud Storage(음성), firebase-admin
 - Claude API (질문 분류, 답장 요약)
+- 예약 실행: `/api/cron` (GitHub Actions 5분마다 + Vercel Cron 하루 1번 예비, `CRON_SECRET`으로 보호)
 - 로컬 개발: Firebase 키가 없으면 `data/db.json` 파일 저장소로 동작
