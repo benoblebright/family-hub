@@ -148,25 +148,50 @@ export function momCall(db: DB, familyId: string, answer: boolean, now: number, 
   }
 }
 
-/** 실제 확인콜이 끝난 뒤 통화 분석 결과(기분·요약·통화 시간)를 반영한다 */
-export function callOutcome(db: DB, familyId: string, r: { mood?: 1 | 2 | 3; summary?: string; minutes?: number }, now: number, ref?: string) {
+/** 실제 AI 전화가 끝남 — 무응답 확인콜이면 그 흐름을 잇고, 운영자가 건 전화면 통화 기록만 남긴다 */
+export function callFinished(db: DB, familyId: string, r: { callId?: string; answered: boolean; minutes?: number }, now: number) {
+  const ref = r.callId ? `callend:${r.callId}` : undefined;
+  if (ref && db.events.some((e) => e.familyId === familyId && e.ref === ref)) return;
   const mom = momName(db, familyId);
+  const before = db.calls.length;
+  if (db.checkins.some((x) => x.familyId === familyId && x.callAt && !x.callResult)) {
+    const n = db.events.length;
+    momCall(db, familyId, r.answered, now, "📞 확인콜을 받지 않으셨어요");
+    const made = db.events.slice(n).find((e) => e.kind === "call_in");
+    if (made && ref) made.ref = ref;
+  } else {
+    pushEvent(db, familyId, now, "call_in", r.answered ? `📞 ${mom}께서 안부 전화를 받으셨어요` : `📞 ${mom}께서 안부 전화를 받지 않으셨어요`, { ref });
+    db.calls.push({ id: newId(), familyId, at: iso(now), kind: "regular", answered: r.answered, minutes: r.answered ? (r.minutes ?? 1) : 0, flags: [] });
+  }
+  // 통화 분석 결과가 뒤따라 오면 이 기록을 채운다
+  const call = db.calls.slice(before).at(-1);
+  if (call && r.callId) call.id = `vox-${r.callId}`;
+  if (call && r.minutes && r.answered) call.minutes = r.minutes;
+}
+
+/** 통화 분석 결과(기분·요약)를 반영한다 */
+export function callOutcome(db: DB, familyId: string, r: { callId?: string; mood?: 1 | 2 | 3; summary?: string; minutes?: number }, now: number, ref?: string) {
+  const mom = momName(db, familyId);
+  // 오늘 안부 문자에 아직 답이 없으면, 통화에서 말한 기분을 오늘 답으로 쓴다
   const c = db.checkins
-    .filter((x) => x.familyId === familyId && x.callResult === "answered" && !x.answer && now - new Date(x.sentAt).getTime() < DAY)
+    .filter((x) => x.familyId === familyId && !x.answer && now - new Date(x.sentAt).getTime() < DAY)
     .sort((a, b) => a.sentAt.localeCompare(b.sentAt))
     .at(-1);
-  if (c && r.mood) {
-    c.answer = r.mood;
-    c.answeredAt = iso(now);
+  if (r.mood) {
+    if (c) {
+      c.answer = r.mood;
+      c.answeredAt = iso(now);
+      c.callResult ??= "answered";
+    }
     pushEvent(db, familyId, now, "call_in", `📞 통화에서 오늘 기분을 '${["좋아", "그냥", "별로"][r.mood - 1]}'라고 하셨어요`, { ref });
     if (r.mood === 3) {
-      c.alertedAt = iso(now);
+      if (c) c.alertedAt = iso(now);
       pushEvent(db, familyId, now, "alert", `💛 ${mom}께서 오늘 '별로'라고 하셨어요. 전화 한 통 어떠세요?`);
     }
   } else {
-    pushEvent(db, familyId, now, "system", "📞 확인콜 통화 내용을 정리했어요", { ref });
+    pushEvent(db, familyId, now, "system", "📞 통화 내용을 정리했어요", { ref });
   }
-  const call = db.calls.filter((x) => x.familyId === familyId && x.kind === "callback").at(-1);
+  const call = (r.callId && db.calls.find((x) => x.id === `vox-${r.callId}`)) || db.calls.filter((x) => x.familyId === familyId && now - new Date(x.at).getTime() < 60 * MIN).at(-1);
   if (call) {
     if (r.summary) call.summary = r.summary;
     if (r.minutes) call.minutes = r.minutes;

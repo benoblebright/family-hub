@@ -22,6 +22,7 @@ import {
   saveReport,
   setFamilyStatus,
   setLive,
+  callNow,
 } from "../../actions";
 import { isLive } from "@/lib/outbox";
 import { isMobile, isPhone, voxEnabled } from "@/lib/vox";
@@ -38,6 +39,10 @@ const LIVE_ERROR: Record<string, string> = {
   phone: "부모님 전화번호가 올바르지 않아요.",
   demo: "체험 가족방은 실제 발송을 켤 수 없어요.",
   none: "가족을 찾지 못했어요.",
+  off: "실제 발송을 먼저 켜 주세요.",
+  agent: "확인콜 에이전트가 아직 없어요. '연결 점검'에서 만들어 주세요.",
+  call: "전화를 걸지 못했어요. 잠시 뒤 다시 해 보세요.",
+  called: "전화를 걸었어요. 통화가 끝나면 1~2분 안에 결과가 가족방에 들어와요.",
 };
 
 export default async function FamilyAdmin({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ live?: string }> }) {
@@ -129,6 +134,13 @@ export default async function FamilyAdmin({ params, searchParams }: { params: Pr
           <input type="hidden" name="on" value={isLive(family) ? "0" : "1"} />
           <button className={`btn small ${isLive(family) ? "secondary" : ""}`}>{isLive(family) ? "실제 발송 끄기" : "실제 발송 켜기"}</button>
         </form>
+        {isLive(family) && (
+          <form action={callNow} style={{ marginTop: 8 }}>
+            <input type="hidden" name="familyId" value={id} />
+            <button className="btn small">확인콜 지금 걸기</button>
+            <p className="muted">{parent.name}께 AI 전화가 바로 걸려요. 통화에서 말한 기분과 가족에게 물어볼 말이 가족방에 들어와요.</p>
+          </form>
+        )}
       </section>
 
       <div className="kpis">

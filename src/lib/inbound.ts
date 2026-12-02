@@ -1,7 +1,7 @@
 import "server-only";
 import { readDB, updateDB } from "./db";
 import { firestoreEnabled, getFirestore } from "./firebase";
-import { callOutcome, familyNow, momCall, momSms, openMomQuestion, processFamily } from "./checkin";
+import { callFinished, callOutcome, familyNow, momSms, openMomQuestion, processFamily } from "./checkin";
 import { dispatchFamily, isLive } from "./outbox";
 import { digits } from "./vox";
 import type { Family, Parent } from "./types";
@@ -70,11 +70,11 @@ export async function onCallEnded(call: CallIn) {
   const familyId = call.metadata?.familyId;
   if (!familyId) return "ignored";
   const answered = call.call_status === "ended" && Boolean(call.start_at);
+  const minutes = call.start_at && call.end_at ? Math.max(1, Math.round((call.end_at - call.start_at) / 60_000)) : undefined;
   await updateDB((db) => {
     const f = db.families.find((x) => x.id === familyId);
     if (!f || !isLive(f)) return;
-    // 이미 결과가 반영된 통화면 momCall이 아무것도 하지 않는다
-    momCall(db, familyId, answered, familyNow(f), "📞 확인콜을 받지 않으셨어요");
+    callFinished(db, familyId, { callId: call.call_id, answered, minutes }, familyNow(f));
   }, familyId);
   await dispatchFamily(familyId);
   return answered ? "answered" : "missed";
@@ -99,7 +99,7 @@ export async function onCallAnalyzed(call: CallIn) {
   const fresh = await updateDB((db) => {
     const f = db.families.find((x) => x.id === familyId);
     if (!f || !isLive(f) || db.events.some((e) => e.familyId === familyId && e.ref === ref)) return false;
-    callOutcome(db, familyId, { mood, summary: call.call_analysis?.summary ?? undefined, minutes }, familyNow(f), ref);
+    callOutcome(db, familyId, { callId: call.call_id, mood, summary: call.call_analysis?.summary ?? undefined, minutes }, familyNow(f), ref);
     return true;
   }, familyId);
   if (!fresh) return "duplicate";

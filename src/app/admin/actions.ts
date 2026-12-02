@@ -3,12 +3,12 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { newId, updateDB } from "@/lib/db";
+import { newId, readDB, updateDB } from "@/lib/db";
 import { createFamily, parseFamilyForm } from "@/lib/family";
 import { seed } from "@/lib/seed";
 import { closeQuestionWithSummary, openMomQuestion, pushEvent } from "@/lib/checkin";
-import { dispatchFamily } from "@/lib/outbox";
-import { digits, isPhone, voxEnabled } from "@/lib/vox";
+import { dispatchFamily, isLive } from "@/lib/outbox";
+import { digits, isPhone, placeCall, voxAgentId, voxEnabled } from "@/lib/vox";
 import { ADMIN_COOKIE, requireAdmin } from "@/lib/admin";
 import { fromKstInput, kstDate, weekStart } from "@/lib/format";
 import type { Call, Lead, Question, WeeklyReport } from "@/lib/types";
@@ -102,6 +102,35 @@ export async function setLive(form: FormData) {
   }, id);
   done();
   redirect(`/admin/f/${id}${error ? `?live=${error}` : ""}`);
+}
+
+// 확인콜 지금 걸기 — 3시간 무응답을 기다리지 않고, 실제 발송 가족방의 부모님께 AI 전화를 바로 건다
+export async function callNow(form: FormData) {
+  await requireAdmin();
+  const id = str(form.get("familyId"));
+  const db = await readDB(id);
+  const f = db.families.find((x) => x.id === id);
+  const p = db.parents.find((x) => x.familyId === id);
+  const agent = voxAgentId();
+  let error = "";
+  if (!f || !p) error = "none";
+  else if (!isLive(f)) error = "off";
+  else if (!voxEnabled() || !agent) error = "agent";
+  else if (!isPhone(p.phone)) error = "phone";
+  else {
+    try {
+      const r = await placeCall(p.phone, agent, { parent_name: p.name }, { familyId: id, manual: "1" });
+      await updateDB((fresh) => {
+        const e = pushEvent(fresh, id, Date.now(), "call_out", "📞 AI 확인콜 발신 — 운영자가 지금 걸었어요");
+        e.out = { state: "sent", at: new Date().toISOString(), ref: r.id };
+      }, id);
+    } catch (err) {
+      console.error("확인콜 걸기 실패:", err instanceof Error ? err.message : err);
+      error = "call";
+    }
+  }
+  done();
+  redirect(`/admin/f/${id}?live=${error || "called"}`);
 }
 
 export async function setLeadStatus(form: FormData) {
