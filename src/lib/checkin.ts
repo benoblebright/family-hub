@@ -3,6 +3,7 @@ import type { Checkin, DB, Family, SimEvent } from "./types";
 import { addDays, kstAt, kstDate } from "./format";
 import { newId, readDB, updateDB } from "./db";
 import { classifyQuestion, summarizeReplies } from "./ai";
+import { dispatchFamily, hasPendingOutbound } from "./outbox";
 
 // 안부 문자 흐름 규칙 (요구사항 R3-1 ~ R3-6)
 export const RULES = {
@@ -26,8 +27,13 @@ export function checkinTimeOf(db: DB, familyId: string) {
   return db.parents.find((p) => p.familyId === familyId)?.checkinTime ?? "09:00";
 }
 
-export function pushEvent(db: DB, familyId: string, at: number, kind: SimEvent["kind"], text: string) {
-  db.events.push({ id: newId(), familyId, at: iso(at), kind, text });
+// id를 정해 주면(안부 문자 단계처럼 하루에 한 번만 있어야 하는 기록) 두 곳에서 동시에 처리해도 한 건으로 남는다
+export function pushEvent(db: DB, familyId: string, at: number, kind: SimEvent["kind"], text: string, extra?: Partial<Pick<SimEvent, "id" | "questionId" | "ref">>) {
+  const event: SimEvent = { id: newId(), familyId, at: iso(at), kind, text, ...extra };
+  const dup = extra?.id ? db.events.findIndex((e) => e.id === extra.id) : -1;
+  if (dup >= 0) db.events.splice(dup, 1);
+  db.events.push(event);
+  return event;
 }
 
 const momName = (db: DB, familyId: string) => db.parents.find((p) => p.familyId === familyId)?.name ?? "엄마";
@@ -59,8 +65,8 @@ export function tick(db: DB, familyId: string, now: number) {
     const send = kstAt(d, time).getTime();
     if (send <= from || send > now) continue;
     if (db.checkins.some((c) => c.familyId === familyId && c.date === d)) continue;
-    db.checkins.push({ id: newId(), familyId, date: d, sentAt: iso(stamp(send)) });
-    pushEvent(db, familyId, stamp(send), "sms_out", `[가족방] ${mom}, 좋은 아침이에요. 오늘 기분은? 1좋아 2그냥 3별로`);
+    db.checkins.push({ id: `${familyId}-${d}`, familyId, date: d, sentAt: iso(stamp(send)) });
+    pushEvent(db, familyId, stamp(send), "sms_out", `[가족방] ${mom}, 좋은 아침이에요. 오늘 기분은? 1좋아 2그냥 3별로`, { id: `${familyId}-${d}-send` });
   }
 
   // 2) 답이 없는 안부 문자: 재문자 → 확인콜 → 가족 알림
@@ -70,18 +76,18 @@ export function tick(db: DB, familyId: string, now: number) {
     if (!c.resentAt && now >= sent + RULES.resendAfterMin * MIN) {
       const t = stamp(sent + RULES.resendAfterMin * MIN);
       c.resentAt = iso(t);
-      pushEvent(db, familyId, t, "sms_out", `[가족방] ${mom}, 아직 답이 없어 다시 여쭤요. 1좋아 2그냥 3별로`);
+      pushEvent(db, familyId, t, "sms_out", `[가족방] ${mom}, 아직 답이 없어 다시 여쭤요. 1좋아 2그냥 3별로`, { id: `${familyId}-${c.date}-resend` });
     }
     if (c.resentAt && !c.callAt && now >= new Date(c.resentAt).getTime() + RULES.callAfterMin * MIN) {
       const t = stamp(new Date(c.resentAt).getTime() + RULES.callAfterMin * MIN);
       c.callAt = iso(t);
-      pushEvent(db, familyId, t, "call_out", "📞 AI 확인콜 발신 — 재문자에도 1시간 동안 답이 없으셨어요");
+      pushEvent(db, familyId, t, "call_out", "📞 AI 확인콜 발신 — 재문자에도 1시간 동안 답이 없으셨어요", { id: `${familyId}-${c.date}-call` });
     }
     if (c.callAt && !c.callResult && now >= new Date(c.callAt).getTime() + RULES.alertAfterMin * MIN) {
       const t = stamp(new Date(c.callAt).getTime() + RULES.alertAfterMin * MIN);
       c.callResult = "missed";
       c.alertedAt = iso(t);
-      pushEvent(db, familyId, t, "alert", `⚠️ ${mom}께서 오늘 안부 문자와 확인콜에 모두 답이 없으세요. 누구든 한 분이 전화해 주세요.`);
+      pushEvent(db, familyId, t, "alert", `⚠️ ${mom}께서 오늘 안부 문자와 확인콜에 모두 답이 없으세요. 누구든 한 분이 전화해 주세요.`, { id: `${familyId}-${c.date}-alert` });
     }
   }
 
@@ -126,7 +132,7 @@ export function momSms(db: DB, familyId: string, text: string, now: number): { q
 }
 
 /** 확인콜 받기·거절 (R3-5) */
-export function momCall(db: DB, familyId: string, answer: boolean, now: number) {
+export function momCall(db: DB, familyId: string, answer: boolean, now: number, missedText = "📞 확인콜 거절") {
   const c = db.checkins.find((x) => x.familyId === familyId && x.callAt && !x.callResult);
   if (!c) return;
   const mom = momName(db, familyId);
@@ -137,8 +143,34 @@ export function momCall(db: DB, familyId: string, answer: boolean, now: number) 
   } else {
     c.callResult = "missed";
     c.alertedAt = iso(now);
-    pushEvent(db, familyId, now, "call_in", "📞 확인콜 거절");
+    pushEvent(db, familyId, now, "call_in", missedText);
     pushEvent(db, familyId, now, "alert", `⚠️ ${mom}께서 안부 문자와 확인콜에 답이 없으세요. 누구든 한 분이 전화해 주세요.`);
+  }
+}
+
+/** 실제 확인콜이 끝난 뒤 통화 분석 결과(기분·요약·통화 시간)를 반영한다 */
+export function callOutcome(db: DB, familyId: string, r: { mood?: 1 | 2 | 3; summary?: string; minutes?: number }, now: number, ref?: string) {
+  const mom = momName(db, familyId);
+  const c = db.checkins
+    .filter((x) => x.familyId === familyId && x.callResult === "answered" && !x.answer && now - new Date(x.sentAt).getTime() < DAY)
+    .sort((a, b) => a.sentAt.localeCompare(b.sentAt))
+    .at(-1);
+  if (c && r.mood) {
+    c.answer = r.mood;
+    c.answeredAt = iso(now);
+    pushEvent(db, familyId, now, "call_in", `📞 통화에서 오늘 기분을 '${["좋아", "그냥", "별로"][r.mood - 1]}'라고 하셨어요`, { ref });
+    if (r.mood === 3) {
+      c.alertedAt = iso(now);
+      pushEvent(db, familyId, now, "alert", `💛 ${mom}께서 오늘 '별로'라고 하셨어요. 전화 한 통 어떠세요?`);
+    }
+  } else {
+    pushEvent(db, familyId, now, "system", "📞 확인콜 통화 내용을 정리했어요", { ref });
+  }
+  const call = db.calls.filter((x) => x.familyId === familyId && x.kind === "callback").at(-1);
+  if (call) {
+    if (r.summary) call.summary = r.summary;
+    if (r.minutes) call.minutes = r.minutes;
+    if (r.mood) call.mood = r.mood === 1 ? "좋음" : r.mood === 2 ? "보통" : "조금 걱정";
   }
 }
 
@@ -201,7 +233,12 @@ export async function processFamily(familyId: string, base?: DB): Promise<DB> {
 
   const due = dueQuestions(db, familyId, now);
   for (const q of due) await closeQuestionWithSummary(q.id, familyId);
-  return due.length ? await readDB(familyId) : db;
+  const result = due.length ? await readDB(familyId) : db;
+  // 실제 발송 가족: 방금 생긴 문자·전화·알림을 진짜로 내보낸다
+  if (hasPendingOutbound(result, familyId)) {
+    await dispatchFamily(familyId, result).catch((err) => console.error("실제 발송 처리 실패:", err instanceof Error ? err.message : err));
+  }
+  return result;
 }
 
 /** 엄마 질문 열기 — 가족 시계 기준으로 마감 시각을 잡는다 */
@@ -211,8 +248,9 @@ export async function openMomQuestion(familyId: string, text: string, source: "c
     const f = db.families.find((x) => x.id === familyId);
     if (!f) return;
     const now = familyNow(f);
+    const id = newId();
     db.questions.push({
-      id: newId(),
+      id,
       familyId,
       text,
       source,
@@ -222,7 +260,7 @@ export async function openMomQuestion(familyId: string, text: string, source: "c
       status: "open",
       createdAt: iso(now),
     });
-    pushEvent(db, familyId, now, "system", `💌 함께하는 사람들에게 질문을 보냈어요: “${text}” (${hours}시간 뒤 마감)`);
+    pushEvent(db, familyId, now, "system", `💌 함께하는 사람들에게 질문을 보냈어요: “${text}” (${hours}시간 뒤 마감)`, { questionId: id });
   }, familyId);
 }
 

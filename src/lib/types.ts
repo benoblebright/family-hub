@@ -11,6 +11,8 @@ export interface Family {
   simOffsetMin?: number; // 시뮬레이터 가상 시계 (빨리감기한 분)
   lastTick?: string; // 안부 문자 흐름을 마지막으로 처리한 가상 시각
   demo?: boolean; // 평가자·체험자용으로 복제한 데모 가족방 (24시간 뒤 자동 삭제)
+  live?: boolean; // 실제 발송: 켜면 진짜 문자·전화가 나간다 (운영자만 켤 수 있음)
+  liveSince?: string; // 실제 발송을 켠 시각 — 그 전에 쌓인 기록은 보내지 않는다
 }
 
 export type Plan = "basic" | "standard" | "premium";
@@ -20,6 +22,7 @@ export interface Parent {
   familyId: string;
   name: string; // 자녀들이 부르는 호칭: "엄마"
   phone: string; // 대표번호로 들어온 발신번호 식별 키
+  phoneKey?: string; // 숫자만 남긴 전화번호 — 받은 문자·전화의 발신번호로 가족을 찾는다
   callTimes?: string; // 정기 안부콜 시간: "화·목·토 오전 10시"
   checkinTime?: string; // 매일 아침 안부 문자 시각 (KST) "09:00"
   phoneType?: "2g" | "smart" | "landline";
@@ -110,6 +113,17 @@ export interface SimEvent {
   at: string;
   kind: "sms_out" | "sms_in" | "call_out" | "call_in" | "alert" | "system";
   text: string;
+  questionId?: string; // 엄마 질문을 연 기록 — 실제 발송 가족이면 함께하는 사람들에게 답장 링크 문자를 보낸다
+  ref?: string; // 바깥에서 들어온 문자·통화의 고유 번호 (같은 것을 두 번 처리하지 않게)
+  out?: Outbound; // 실제 발송 결과 (실제 발송 가족만)
+}
+
+// 실제 문자·전화 발송 기록
+export interface Outbound {
+  state: "sending" | "sent" | "failed" | "skipped";
+  at: string;
+  ref?: string; // 발송 서비스가 준 문자·통화 id
+  error?: string;
 }
 
 // AI 안부콜 기록 (vox 연동 전에는 운영자가 직접 입력)

@@ -6,7 +6,9 @@ import { redirect } from "next/navigation";
 import { newId, updateDB } from "@/lib/db";
 import { createFamily, parseFamilyForm } from "@/lib/family";
 import { seed } from "@/lib/seed";
-import { closeQuestionWithSummary, openMomQuestion } from "@/lib/checkin";
+import { closeQuestionWithSummary, openMomQuestion, pushEvent } from "@/lib/checkin";
+import { dispatchFamily } from "@/lib/outbox";
+import { digits, isPhone, voxEnabled } from "@/lib/vox";
 import { ADMIN_COOKIE, requireAdmin } from "@/lib/admin";
 import { fromKstInput, kstDate, weekStart } from "@/lib/format";
 import type { Call, Lead, Question, WeeklyReport } from "@/lib/types";
@@ -69,6 +71,39 @@ export async function setFamilyStatus(form: FormData) {
   done();
 }
 
+// 실제 발송 켜기·끄기 — 켜면 이 가족방의 부모님·함께하는 사람들에게 진짜 문자와 전화가 나간다
+export async function setLive(form: FormData) {
+  await requireAdmin();
+  const id = str(form.get("familyId"));
+  const on = form.get("on") === "1";
+  const error = await updateDB((db) => {
+    const f = db.families.find((x) => x.id === id);
+    const p = db.parents.find((x) => x.familyId === id);
+    if (!f || !p) return "none";
+    if (!on) {
+      f.live = false;
+      return "";
+    }
+    if (f.demo) return "demo";
+    if (!voxEnabled()) return "vox";
+    if (!isPhone(p.phone)) return "phone";
+    const now = Date.now();
+    // 시뮬레이터로 돌려 둔 시계와 미래 기록을 지우고, 지금 시각부터 실제 시간으로 돈다
+    const future = (t: string) => new Date(t).getTime() > now;
+    db.events = db.events.filter((e) => e.familyId !== id || !future(e.at));
+    db.checkins = db.checkins.filter((c) => c.familyId !== id || !future(c.sentAt));
+    f.simOffsetMin = 0;
+    f.lastTick = new Date(now).toISOString();
+    f.live = true;
+    f.liveSince = f.lastTick;
+    p.phoneKey = digits(p.phone);
+    pushEvent(db, id, now, "system", "실제 발송을 켰어요. 지금부터 진짜 문자와 전화가 나가요.");
+    return "";
+  }, id);
+  done();
+  redirect(`/admin/f/${id}${error ? `?live=${error}` : ""}`);
+}
+
 export async function setLeadStatus(form: FormData) {
   await requireAdmin();
   const id = str(form.get("leadId"));
@@ -87,6 +122,7 @@ export async function createQuestion(form: FormData) {
   const familyId = str(form.get("familyId"));
   if (!text || !familyId) return;
   await openMomQuestion(familyId, text, (str(form.get("source")) || "call") as Question["source"], Number(form.get("hours")) || 6);
+  await dispatchFamily(familyId);
   done();
 }
 
@@ -94,6 +130,8 @@ export async function createQuestion(form: FormData) {
 export async function closeQuestion(form: FormData) {
   await requireAdmin();
   await closeQuestionWithSummary(str(form.get("questionId")));
+  const familyId = str(form.get("familyId"));
+  if (familyId) await dispatchFamily(familyId);
   done();
 }
 

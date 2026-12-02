@@ -23,7 +23,7 @@ npm run dev
 1. Firebase 콘솔 `family-hub-anbu` → 프로젝트 설정 → 서비스 계정 → **새 비공개 키 생성** (JSON)
 2. 음성 저장을 쓰려면 Blaze 요금제 연결 후 Storage 시작
 3. Vercel → Add New Project → GitHub `benoblebright/family-hub` 가져오기
-4. 환경변수: `FIREBASE_SERVICE_ACCOUNT`(JSON 한 줄 그대로), `ANTHROPIC_API_KEY`, `ADMIN_KEY`, `CRON_SECRET`
+4. 환경변수: `FIREBASE_SERVICE_ACCOUNT`(JSON 한 줄 그대로), `ANTHROPIC_API_KEY`, `ADMIN_KEY`, `CRON_SECRET`, `VOX_*`
 5. Deploy
 
 ## 환경변수 (.env.local)
@@ -31,6 +31,7 @@ npm run dev
 - `CLAUDE_MODEL` — 기본 `claude-opus-5-5`
 - `ADMIN_KEY` — 설정 시 `/admin/login`에서 로그인 필요
 - `CRON_SECRET` — 예약 실행 주소(`/api/cron`)를 부를 때 쓰는 키. Vercel 환경변수와 GitHub 저장소 Secrets에 같은 값을 넣는다. 없으면 배포 환경에서는 예약 실행이 막힌다
+- `VOX_API_KEY`, `VOX_FROM_NUMBER`, `VOX_WEBHOOK_SECRET`, `VOX_AGENT_ID` — vox.ai 연결(실제 문자 보내기·받기, AI 확인콜). 넣은 뒤 운영자 화면의 "연결 점검"(`/admin/vox`)에서 시험한다. 없으면 기록만 남고 문자·전화는 나가지 않는다
 - `FIREBASE_SERVICE_ACCOUNT` — 있으면 Firestore·Cloud Storage에 저장, 없으면 `data/db.json`
 - `FIREBASE_STORAGE_BUCKET` — 기본 `<프로젝트ID>.firebasestorage.app`
 

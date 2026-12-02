@@ -38,7 +38,15 @@ export default async function Simulator({ params }: { params: Promise<{ token: s
         <h1><Icon name="smartphone" /> {parent.name} 폰 시뮬레이터</h1>
       </div>
 
-      <section className="card sim-clock">
+      {family.live && (
+        <section className="card">
+          <p className="notice">
+            이 가족방은 <b>실제 발송</b>이 켜져 있어요. {parent.name}께 진짜 문자와 전화가 나가고 있어서, 여기서는 기록만 볼 수 있어요.
+          </p>
+        </section>
+      )}
+
+      {!family.live && <section className="card sim-clock">
         <div className="row">
           <div className="grow">
             <div className="muted">가상 시각 (KST)</div>
@@ -71,7 +79,7 @@ export default async function Simulator({ params }: { params: Promise<{ token: s
             <button className="btn small secondary"><Icon name="restart_alt" /> 지금으로</button>
           </form>
         </div>
-      </section>
+      </section>}
 
       <div className="phone">
         <div className="phone-top">
@@ -114,7 +122,7 @@ export default async function Simulator({ params }: { params: Promise<{ token: s
             ))
           )}
         </div>
-        <div className="keypad">
+        {!family.live && <div className="keypad">
           {(["1", "2", "3"] as const).map((n) => (
             <form action={simSend} key={n}>
               {T("token", token)}
@@ -125,12 +133,12 @@ export default async function Simulator({ params }: { params: Promise<{ token: s
               </button>
             </form>
           ))}
-        </div>
-        <form action={simSend} className="phone-input">
+        </div>}
+        {!family.live && <form action={simSend} className="phone-input">
           {T("token", token)}
           <input type="text" name="text" placeholder="가족방에 물어볼 말 (예: 김장 같이 할 사람?)" maxLength={80} aria-label="엄마가 보낼 문자" />
           <button className="btn small">전송</button>
-        </form>
+        </form>}
       </div>
 
       <section className="card">
@@ -156,7 +164,13 @@ export default async function Simulator({ params }: { params: Promise<{ token: s
               <li key={e.id}>
                 <span className={`tag ${e.kind === "alert" ? "warn" : e.kind === "sms_in" || e.kind === "call_in" ? "ok" : "gray"}`}>{KIND_LABEL[e.kind]}</span>{" "}
                 <span className="muted">{kstLabel(e.at)}</span>
+                {e.out && (
+                  <span className={`tag ${e.out.state === "sent" ? "ok" : e.out.state === "failed" ? "warn" : "gray"}`} title={e.out.error}>
+                    {{ sending: "보내는 중", sent: "실제 발송됨", failed: "발송 실패", skipped: "발송 안 함" }[e.out.state]}
+                  </span>
+                )}
                 <div>{e.text}</div>
+                {e.out?.error && <div className="muted">{e.out.error}</div>}
               </li>
             ))}
         </ul>

@@ -54,6 +54,7 @@ export async function createFamily(input: ReturnType<typeof parseFamilyForm>): P
       familyId,
       name: input.parentName,
       phone: input.parentPhone,
+      phoneKey: input.parentPhone.replace(/\D/g, "") || undefined,
       phoneType: input.phoneType,
       checkinTime: input.checkinTime,
       callTimes: input.callTimes,

@@ -21,7 +21,10 @@ import {
   saveConsent,
   saveReport,
   setFamilyStatus,
+  setLive,
 } from "../../actions";
+import { isLive } from "@/lib/outbox";
+import { isMobile, isPhone, voxEnabled } from "@/lib/vox";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +33,17 @@ const KIND = { regular: "정기콜", ars: "엄마 ARS", callback: "원벨 콜백
 const FLAGS = ["건강 언급", "기분 저하", "외출 없음", "식사 거름"];
 
 
-export default async function FamilyAdmin({ params }: { params: Promise<{ id: string }> }) {
+const LIVE_ERROR: Record<string, string> = {
+  vox: "문자·전화 연결이 아직 안 됐어요. '연결 점검'에서 설정을 먼저 마쳐 주세요.",
+  phone: "부모님 전화번호가 올바르지 않아요.",
+  demo: "체험 가족방은 실제 발송을 켤 수 없어요.",
+  none: "가족을 찾지 못했어요.",
+};
+
+export default async function FamilyAdmin({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ live?: string }> }) {
   await requireAdminPage();
   const { id } = await params;
+  const liveError = LIVE_ERROR[(await searchParams).live ?? ""];
   const db = await readDB();
   const family = db.families.find((f) => f.id === id);
   if (!family) notFound();
@@ -89,6 +100,36 @@ export default async function FamilyAdmin({ params }: { params: Promise<{ id: st
           <Icon name="newspaper" /> 가족신문
         </Link>
       </div>
+
+      <section className="card no-print">
+        <h2>
+          <Icon name="send" /> 실제 발송{" "}
+          <span className={`tag ${isLive(family) ? "ok" : "gray"}`}>{isLive(family) ? "켜짐" : "꺼짐"}</span>
+        </h2>
+        {liveError && <p className="notice">{liveError}</p>}
+        {isLive(family) ? (
+          <p className="muted">
+            {parent.name}({parent.phone})께 진짜 안부 문자가 가고, 답장 문자를 받아요. 무응답이면 AI 확인콜이 걸리고, 함께하는 사람들에게 알림 문자가 가요.
+          </p>
+        ) : (
+          <p className="muted">
+            지금은 기록만 남고 문자·전화는 나가지 않아요. 켜면 {parent.name}({parent.phone || "번호 없음"})과 함께하는 사람들에게 진짜 문자와 전화가 나가요. 부모님과 가족의 동의를 받은 뒤에 켜 주세요.
+          </p>
+        )}
+        <ul className="plain">
+          {!voxEnabled() && <li><span className="tag warn">필요</span> 문자·전화 연결 — <Link href="/admin/vox">연결 점검</Link></li>}
+          {!isPhone(parent.phone) && <li><span className="tag warn">필요</span> 부모님 전화번호</li>}
+          {isPhone(parent.phone) && !isMobile(parent.phone) && <li><span className="tag gray">참고</span> 휴대폰이 아니라 문자는 못 받으세요. 확인콜만 걸려요.</li>}
+          {children.filter((c) => !isMobile(c.phone)).map((c) => (
+            <li key={c.id}><span className="tag gray">참고</span> {c.role}({c.name}) 휴대폰 번호가 없어 알림 문자를 못 받아요.</li>
+          ))}
+        </ul>
+        <form action={setLive}>
+          <input type="hidden" name="familyId" value={id} />
+          <input type="hidden" name="on" value={isLive(family) ? "0" : "1"} />
+          <button className={`btn small ${isLive(family) ? "secondary" : ""}`}>{isLive(family) ? "실제 발송 끄기" : "실제 발송 켜기"}</button>
+        </form>
+      </section>
 
       <div className="kpis">
         <div className="kpi">
@@ -242,6 +283,7 @@ export default async function FamilyAdmin({ params }: { params: Promise<{ id: st
               {q.status === "open" ? (
                 <form action={closeQuestion}>
                   <input type="hidden" name="questionId" value={q.id} />
+                  <input type="hidden" name="familyId" value={id} />
                   <button className="btn small">마감하고 엄마께 보낼 요약 만들기</button>
                 </form>
               ) : (

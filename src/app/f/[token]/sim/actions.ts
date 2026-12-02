@@ -12,6 +12,8 @@ async function family(form: FormData) {
   const token = str(form.get("token"));
   const found = token ? await findChild(token) : null;
   if (!found) throw new Error("링크가 올바르지 않아요.");
+  // 실제 발송 가족방은 시뮬레이터로 조작하지 않는다 — 누르면 부모님께 진짜 문자가 나가기 때문
+  if (found.family.live) throw new Error("실제 발송 중인 가족방은 시뮬레이터를 쓸 수 없어요.");
   return { token, familyId: found.family.id };
 }
 
