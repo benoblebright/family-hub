@@ -82,7 +82,10 @@ function summarizeByTemplate(q: Question, children: Child[], replies: Reply[]): 
   const latest = (c: Child) => replies.filter((r) => r.childId === c.id).at(-1);
   const short = children.map((c) => {
     const r = latest(c);
-    return r ? `${c.role} ${r.choice ?? "답함"}` : `${c.role} 미정`;
+    if (!r) return `${c.role} 미정`;
+    // 버튼을 안 누르고 글로만 답했으면 그 글을 전한다 (엄마께 숨긴 메모는 제외)
+    const said = r.choice ?? (r.hideFromMom ? "" : (r.text ?? "").trim().slice(0, 16));
+    return `${c.role} ${said || "답함"}`;
   });
   const long = children.map((c) => replyLine(c, latest(c)));
   return {
