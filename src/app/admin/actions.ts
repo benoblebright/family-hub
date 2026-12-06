@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { newId, readDB, updateDB } from "@/lib/db";
+import { deletePhotoFiles, newId, readDB, updateDB } from "@/lib/db";
 import { createFamily, parseFamilyForm } from "@/lib/family";
 import { seed } from "@/lib/seed";
 import { closeQuestionWithSummary, openMomQuestion, pushEvent } from "@/lib/checkin";
@@ -277,8 +277,9 @@ export async function markPlayed(form: FormData) {
 export async function resetDemo() {
   await requireAdmin();
   const fresh = seed();
-  await updateDB((db) => {
+  const photoFiles = await updateDB((db) => {
     const fid = "fam1";
+    const files = db.photos.filter((x) => x.familyId === fid).map((x) => x.image);
     const kids = new Set(db.children.filter((c) => c.familyId === fid).map((c) => c.id));
     const qs = new Set(db.questions.filter((q) => q.familyId === fid).map((q) => q.id));
     db.families = db.families.filter((x) => x.id !== fid).concat(fresh.families);
@@ -288,9 +289,11 @@ export async function resetDemo() {
     db.replies = db.replies.filter((x) => !qs.has(x.questionId)).concat(fresh.replies);
     db.checks = db.checks.filter((x) => !kids.has(x.childId)).concat(fresh.checks);
     db.mailbox = db.mailbox.filter((x) => !kids.has(x.childId)).concat(fresh.mailbox);
-    for (const k of ["reports", "calls", "memories", "stories", "checkins", "events"] as const) {
+    for (const k of ["reports", "calls", "memories", "stories", "checkins", "events", "photos"] as const) {
       (db[k] as { familyId: string }[]) = (db[k] as { familyId: string }[]).filter((x) => x.familyId !== fid).concat(fresh[k] as { familyId: string }[]);
     }
+    return files;
   });
+  await deletePhotoFiles(photoFiles);
   done();
 }

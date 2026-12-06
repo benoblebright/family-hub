@@ -15,6 +15,7 @@ import { firestoreEnabled, getBucket, getFirestore } from "./firebase";
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "db.json");
 const AUDIO_DIR = path.join(DATA_DIR, "audio");
+const PHOTO_DIR = path.join(DATA_DIR, "photos");
 
 const COLLECTIONS = [
   "families",
@@ -31,6 +32,7 @@ const COLLECTIONS = [
   "leads",
   "checkins",
   "events",
+  "photos",
 ] as const satisfies readonly (keyof DB)[];
 
 type Row = { id: string; [k: string]: unknown };
@@ -82,7 +84,7 @@ async function readFirestore(): Promise<DB> {
 
 // 가족 하나에 속한 문서만 읽는다 — 가족방 화면용. 데모 가족이 쌓여도 읽는 양이 늘지 않는다.
 // familyId = "" 이면 아무것도 읽지 않는다 (새 문서만 추가할 때).
-const BY_FAMILY = ["parents", "children", "questions", "reports", "calls", "memories", "stories", "checkins", "events"] as const;
+const BY_FAMILY = ["parents", "children", "questions", "reports", "calls", "memories", "stories", "checkins", "events", "photos"] as const;
 
 async function readFirestoreFamily(familyId: string): Promise<DB> {
   const db = normalize({});
@@ -211,6 +213,57 @@ export async function loadAudio(name: string): Promise<{ buf: Buffer; type: stri
     return { buf, type: AUDIO_TYPES[m[1]] };
   } catch {
     return null;
+  }
+}
+
+// ---- 가족신문 사진 파일 ----
+// 브라우저에서 줄인 JPEG만 받는다. 배포본은 Firestore 문서 하나에 사진 한 장을 담는다(문서 크기 한도 1MB).
+// 가족 문서와 다른 컬렉션(photoFiles)이라 가족방 화면을 읽을 때는 딸려 오지 않고, 사진 주소로 볼 때만 읽는다.
+
+export const PHOTO_MAX_BYTES = 900_000;
+const PHOTO_FILES = "photoFiles";
+const PHOTO_NAME = /^[0-9a-f]{16}\.jpg$/;
+const isJpeg = (buf: Buffer) => buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+
+export async function savePhoto(file: File, familyId: string): Promise<string | undefined> {
+  if (file.size === 0 || file.size > PHOTO_MAX_BYTES) return undefined;
+  const buf = Buffer.from(await file.arrayBuffer());
+  if (!isJpeg(buf)) return undefined;
+  const name = `${newToken()}.jpg`;
+  try {
+    if (firestoreEnabled()) {
+      await getFirestore().collection(PHOTO_FILES).doc(name).set({ familyId, data: buf, createdAt: new Date().toISOString() });
+    } else {
+      await fs.mkdir(PHOTO_DIR, { recursive: true });
+      await fs.writeFile(path.join(PHOTO_DIR, name), buf);
+    }
+    return name;
+  } catch (err) {
+    console.error("사진 저장 실패:", err instanceof Error ? err.message : err);
+    return undefined;
+  }
+}
+
+export async function loadPhoto(name: string): Promise<Buffer | null> {
+  if (!PHOTO_NAME.test(name)) return null;
+  try {
+    if (!firestoreEnabled()) return await fs.readFile(path.join(PHOTO_DIR, name));
+    const data = (await getFirestore().collection(PHOTO_FILES).doc(name).get()).data()?.data;
+    return data ? Buffer.from(data as Uint8Array) : null;
+  } catch {
+    return null;
+  }
+}
+
+// 사진 기록을 지운 뒤 파일도 지운다. 실패해도 화면 흐름은 막지 않는다
+export async function deletePhotoFiles(names: string[]) {
+  for (const name of names.filter((n) => PHOTO_NAME.test(n))) {
+    try {
+      if (firestoreEnabled()) await getFirestore().collection(PHOTO_FILES).doc(name).delete();
+      else await fs.rm(path.join(PHOTO_DIR, name), { force: true });
+    } catch (err) {
+      console.error("사진 파일 삭제 실패:", err instanceof Error ? err.message : err);
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { readDB, updateDB } from "./db";
+import { deletePhotoFiles, readDB, updateDB } from "./db";
 import { firestoreEnabled, getFirestore } from "./firebase";
 import { cloneDemo } from "./seed";
 import type { DB, Family } from "./types";
@@ -16,17 +16,19 @@ export async function createDemoFamily() {
   return eldest.token;
 }
 
-// 한 가족에 속한 모든 문서를 지운다 (가족 범위로 읽은 db든 전체 db든 같은 결과)
+// 한 가족에 속한 모든 문서를 지운다 (가족 범위로 읽은 db든 전체 db든 같은 결과). 함께 지울 사진 파일명을 돌려준다
 function removeFamily(db: DB, familyId: string) {
+  const photoFiles = db.photos.filter((p) => p.familyId === familyId).map((p) => p.image);
   const kids = new Set(db.children.filter((c) => c.familyId === familyId).map((c) => c.id));
   const qs = new Set(db.questions.filter((q) => q.familyId === familyId).map((q) => q.id));
   db.families = db.families.filter((f) => f.id !== familyId);
   db.replies = db.replies.filter((r) => !qs.has(r.questionId));
   db.checks = db.checks.filter((c) => !kids.has(c.childId));
   db.mailbox = db.mailbox.filter((m) => !kids.has(m.childId));
-  for (const k of ["parents", "children", "questions", "reports", "calls", "memories", "stories", "checkins", "events"] as const) {
+  for (const k of ["parents", "children", "questions", "reports", "calls", "memories", "stories", "checkins", "events", "photos"] as const) {
     (db[k] as { familyId: string }[]) = (db[k] as { familyId: string }[]).filter((x) => x.familyId !== familyId);
   }
+  return photoFiles;
 }
 
 // 만든 지 24시간이 지난 체험 가족방을 한 번에 몇 개씩 지운다 (체험하기를 누를 때마다 조금씩)
@@ -40,6 +42,6 @@ export async function cleanupDemos(limit = 5, known?: Family[]) {
       ? (await getFirestore().collection("families").where("demo", "==", true).get()).docs.map((d) => d.data() as Family)
       : (await readDB()).families);
   const targets = families.filter(old).slice(0, limit);
-  for (const f of targets) await updateDB((db) => removeFamily(db, f.id), f.id);
+  for (const f of targets) await deletePhotoFiles(await updateDB((db) => removeFamily(db, f.id), f.id));
   return targets.length;
 }

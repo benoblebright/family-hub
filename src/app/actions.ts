@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createFamily, parseFamilyForm } from "@/lib/family";
 import { createDemoFamily } from "@/lib/demo";
-import { findChild, newId, saveAudio, updateDB } from "@/lib/db";
-import { josa } from "@/lib/format";
+import { deletePhotoFiles, findChild, newId, saveAudio, savePhoto, updateDB } from "@/lib/db";
+import { josa, kstDate } from "@/lib/format";
 import { familyNow, processFamily } from "@/lib/checkin";
 
 export interface FormState {
@@ -114,6 +114,54 @@ export async function submitMailbox(_: FormState, form: FormData): Promise<FormS
   }, found.family.id);
   revalidatePath(`/f/${token}`);
   return { ok: true, message: "우체통에 넣었어요. 엄마가 전화하시면 제일 먼저 들려드려요." };
+}
+
+// 가족신문 사진 싣기 — 이번 달 호에 사진 한 장과 멘트 한 줄
+const PHOTOS_PER_MONTH = 12;
+const CAPTION_MAX = 60;
+
+export async function submitNewsPhoto(_: FormState, form: FormData): Promise<FormState> {
+  const token = str(form.get("token"));
+  const found = token ? await findChild(token) : null;
+  if (!found) return { ok: false, message: "링크가 올바르지 않아요." };
+
+  const photo = file(form.get("photo"));
+  if (!photo) return { ok: false, message: "사진을 골라 주세요." };
+  const month = kstDate().slice(0, 7);
+  const count = found.db.photos.filter((p) => p.familyId === found.family.id && p.month === month).length;
+  if (count >= PHOTOS_PER_MONTH) return { ok: false, message: `한 달에 ${PHOTOS_PER_MONTH}장까지 실을 수 있어요. 한 장을 지우고 다시 올려 주세요.` };
+
+  const image = await savePhoto(photo, found.family.id);
+  if (!image) return { ok: false, message: "사진을 저장하지 못했어요. 다른 사진으로 다시 해 주세요." };
+  await updateDB((db) => {
+    db.photos.push({
+      id: newId(),
+      familyId: found.family.id,
+      childId: found.child.id,
+      month,
+      image,
+      caption: str(form.get("caption"))?.slice(0, CAPTION_MAX),
+      createdAt: new Date().toISOString(),
+    });
+  }, found.family.id);
+  revalidatePath(`/f/${token}/news`);
+  return { ok: true, message: "이번 달 신문에 실었어요." };
+}
+
+// 내가 올린 사진만 지울 수 있다
+export async function deleteNewsPhoto(form: FormData) {
+  const token = str(form.get("token"));
+  const id = str(form.get("id"));
+  const found = token ? await findChild(token) : null;
+  if (!found || !id) return;
+  const removed = await updateDB((db) => {
+    const hit = db.photos.find((p) => p.id === id && p.familyId === found.family.id && p.childId === found.child.id);
+    if (!hit) return [];
+    db.photos = db.photos.filter((p) => p.id !== hit.id);
+    return [hit.image];
+  }, found.family.id);
+  await deletePhotoFiles(removed);
+  revalidatePath(`/f/${token}/news`);
 }
 
 // 내 설정: 전화 받기 편한 시간("지금 전화해 주세요" 알림을 보낼 시간), 알림 수신

@@ -116,6 +116,7 @@ export function seed(): DB {
     leads: [],
     checkins,
     events,
+    photos: [],
   };
 }
 

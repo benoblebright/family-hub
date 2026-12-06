@@ -169,6 +169,17 @@ export interface Lead {
   createdAt: string;
 }
 
+// 가족신문에 싣는 사진 한 장 — 달(호)마다 모은다. 사진 파일 자체는 따로 저장하고 여기에는 이름만 둔다
+export interface NewsPhoto {
+  id: string;
+  familyId: string;
+  childId: string; // 올린 사람
+  month: string; // 실리는 호 YYYY-MM (KST)
+  image: string; // 사진 파일명
+  caption?: string; // 사진 아래 한 줄 멘트
+  createdAt: string;
+}
+
 export interface DB {
   families: Family[];
   parents: Parent[];
@@ -184,4 +195,5 @@ export interface DB {
   leads: Lead[];
   checkins: Checkin[];
   events: SimEvent[];
+  photos: NewsPhoto[];
 }
