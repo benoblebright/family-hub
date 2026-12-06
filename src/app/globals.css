@@ -97,6 +97,19 @@ a { color: inherit; }
 .icon-btn:hover { background: var(--card-2); }
 .icon-btn .ms { font-size: 24px; }
 
+/* 체험 가족방 안내 띠: 체험 중 표시 + 나가기·신청하기 */
+.demobar {
+  max-width: 520px; margin: 0 auto 8px; padding: 4px 4px 4px 16px;
+  display: flex; align-items: center; gap: 4px;
+  border-radius: 100px; background: var(--warn-soft); color: var(--warn);
+  font-size: 13px; font-weight: 600;
+}
+.demobar-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.demobar a { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 100px; display: inline-flex; align-items: center; text-decoration: none; font-size: 13px; font-weight: 600; }
+.demobar-exit { color: inherit; }
+.demobar-exit:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.demobar-cta { background: var(--accent); color: var(--on-accent); }
+
 /* 하단 탭 (Material 3 Navigation bar) */
 .bottomnav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;

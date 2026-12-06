@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { findChildCached } from "@/lib/db";
+import { SEED_FAMILY_ID } from "@/lib/seed";
 import { FamilyNav } from "@/components/FamilyNav";
 import { Icon } from "@/components/Icon";
 
@@ -10,6 +11,8 @@ export default async function FamilyLayout({ children, params }: { children: Rea
   const found = await findChildCached(token);
   if (!found) notFound();
   const { db, child, family } = found;
+  // 누를 때마다 새로 생기는 체험 가족방 + 고정 데모 가족방
+  const isDemo = family.demo === true || family.id === SEED_FAMILY_ID;
   const myAnswers = new Set(db.replies.filter((r) => r.childId === child.id).map((r) => r.questionId));
   // 내가 아직 답하지 않은 열린 질문 수 → 질문 탭 배지
   const badges = {
@@ -35,6 +38,18 @@ export default async function FamilyLayout({ children, params }: { children: Rea
             <Icon name="settings" />
           </Link>
         </div>
+        {isDemo && (
+          // 체험·데모 가족방에만: 지금 체험 중임을 알리고, 나가거나 신청하러 갈 길을 둔다
+          <div className="demobar" role="note">
+            <span className="demobar-text">{family.demo ? "체험 중 · 24시간 뒤 사라져요" : "데모 가족방이에요"}</span>
+            <Link href="/" className="demobar-exit">
+              나가기
+            </Link>
+            <Link href="/start" className="demobar-cta">
+              신청하기
+            </Link>
+          </div>
+        )}
       </header>
       <main className="wrap has-nav">{children}</main>
       <FamilyNav token={token} badges={badges} />
