@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { findChild } from "@/lib/db";
 import { SettingsForm } from "@/components/SettingsForm";
+import { MyLinkCard } from "@/components/MyLinkCard";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +12,8 @@ export default async function Settings({ params }: { params: Promise<{ token: st
   const found = await findChild(token);
   if (!found) notFound();
   const { child, parent } = found;
+  const h = await headers();
+  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
 
   return (
     <>
@@ -26,6 +30,7 @@ export default async function Settings({ params }: { params: Promise<{ token: st
           questions={child.notify?.questions !== false}
         />
       </section>
+      <MyLinkCard url={`${origin}/f/${token}`} />
       <p className="footer">
         <Link href={`/f/${token}`}>← 가족방으로</Link>
       </p>

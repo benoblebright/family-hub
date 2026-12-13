@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { copyText } from "@/lib/clipboard";
 import { Icon } from "./Icon";
 
 // 로그인이 없어서, 들어갔던 가족방 링크를 이 브라우저에만 기억해 둔다 (서버에는 보내지 않는다)
@@ -45,8 +46,16 @@ export function RememberRoom(props: { token: string; family: string; who: string
 // 첫 화면·가족방 만들기 화면: 이 브라우저로 들어갔던 가족방으로 돌아가는 길
 export function MyRooms() {
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [copied, setCopied] = useState<string>();
   useEffect(() => setRooms(load()), []);
   if (rooms.length === 0) return null;
+
+  // 다른 기기에서도 열 수 있게 가족방 링크를 복사한다
+  async function copy(token: string) {
+    if (!(await copyText(`${location.origin}/f/${token}`))) return;
+    setCopied(token);
+    setTimeout(() => setCopied((t) => (t === token ? undefined : t)), 2500);
+  }
 
   function forget(token: string) {
     const next = rooms.filter((r) => r.token !== token);
@@ -68,8 +77,10 @@ export function MyRooms() {
                 <b>{r.family}</b>
                 <span className="muted block">{r.who}</span>
               </span>
-              <Icon name="chevron_right" />
             </Link>
+            <button type="button" className="icon-btn" onClick={() => copy(r.token)} aria-label={`${r.family} 링크 복사`} title="링크 복사">
+              <Icon name={copied === r.token ? "check" : "content_copy"} />
+            </button>
             <button type="button" className="icon-btn" onClick={() => forget(r.token)} aria-label={`${r.family} 이 기기에서 지우기`} title="이 기기에서 지우기">
               <Icon name="close" />
             </button>
@@ -77,6 +88,7 @@ export function MyRooms() {
         ))}
       </div>
       <p className="muted" style={{ margin: "0 4px 12px" }}>
+        <span role="status">{copied ? "링크를 복사했어요. " : ""}</span>
         이 기기의 브라우저에만 기억해요. 함께 쓰는 기기라면 ×를 눌러 지워 주세요.
       </p>
     </section>
