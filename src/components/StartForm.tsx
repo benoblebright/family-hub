@@ -1,7 +1,7 @@
 "use client";
 
 import { Icon } from "@/components/Icon";
-import { useActionState } from "react";
+import { useActionState, useTransition, type FormEvent } from "react";
 import { startFamily, type FormState } from "@/app/actions";
 
 const initial: FormState = { ok: false, message: "" };
@@ -13,8 +13,18 @@ const SIBLINGS = [
 
 export function StartForm() {
   const [state, action, pending] = useActionState(startFamily, initial);
+  const [, startTransition] = useTransition();
+  const dup = state.rooms && state.rooms.length > 0 ? state.rooms : null;
+
+  // 직접 제출한다 — form action으로 넘기면 안내가 뜰 때 적어 둔 내용이 모두 지워진다
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    startTransition(() => action(data));
+  }
+
   return (
-    <form action={action}>
+    <form onSubmit={submit}>
       <section className="card">
         <h2>1. 부모님</h2>
         <div className="row">
@@ -58,9 +68,24 @@ export function StartForm() {
         ))}
       </section>
 
+      {dup && (
+        <div className="alert-card" role="alert">
+          <Icon name="info" />
+          <div>
+            <b>이 번호로 이미 만든 가족방이 있어요</b>
+            <ul style={{ margin: "6px 0", paddingLeft: 20 }}>
+              {dup.map((name, i) => (
+                <li key={i}>{name}</li>
+              ))}
+            </ul>
+            그 가족방에 함께하려면 만든 분께 초대 링크를 받아 주세요. 내가 만든 방이라면 전에 받은 내 링크로 들어가면 돼요. 그래도 새로 만들려면 아래 버튼을 한 번 더 눌러 주세요.
+            <input type="hidden" name="confirmDup" value={state.dupKey ?? ""} />
+          </div>
+        </div>
+      )}
       {state.message && <p className="muted"><Icon name="error" /> {state.message}</p>}
       <button className="btn" disabled={pending}>
-        {pending ? "만드는 중…" : "가족방 만들기"}
+        {pending ? "만드는 중…" : dup ? "그래도 새 가족방 만들기" : "가족방 만들기"}
       </button>
     </form>
   );

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createFamily, parseFamilyForm } from "@/lib/family";
+import { createFamily, parseFamilyForm, roomsByParentPhone } from "@/lib/family";
 import { createDemoFamily } from "@/lib/demo";
 import { deletePhotoFiles, findChild, newId, newToken, saveAudio, savePhoto, updateDB } from "@/lib/db";
 import { josa, kstDate } from "@/lib/format";
@@ -11,6 +11,8 @@ import { familyNow, processFamily } from "@/lib/checkin";
 export interface FormState {
   ok: boolean;
   message: string;
+  rooms?: string[]; // 가족방 만들기: 같은 부모님 번호로 이미 있는 가족방 이름
+  dupKey?: string; // 그때 확인한 번호(숫자만) — 같은 번호로 다시 누르면 그대로 만든다
 }
 
 const str = (v: FormDataEntryValue | null) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -216,6 +218,12 @@ export async function startFamily(_: FormState, form: FormData): Promise<FormSta
   const input = parseFamilyForm(form);
   if (input.children.length === 0) return { ok: false, message: "내 이름을 적어 주세요." };
   if (input.parentPhone && !/^[0-9-\s]{9,14}$/.test(input.parentPhone)) return { ok: false, message: "부모님 전화번호를 숫자로 적어 주세요." };
+  // 같은 번호로 이미 만든 가족방이 있으면 먼저 그 이름을 알려 준다. 같은 번호로 한 번 더 누르면 새로 만든다.
+  const phoneKey = input.parentPhone.replace(/\D/g, "");
+  if (phoneKey && str(form.get("confirmDup")) !== phoneKey) {
+    const rooms = await roomsByParentPhone(input.parentPhone);
+    if (rooms.length > 0) return { ok: false, message: "", rooms, dupKey: phoneKey };
+  }
   const { payerToken } = await createFamily({ ...input, payer: 0 });
   redirect(`/f/${payerToken}?welcome=1`);
 }

@@ -1,6 +1,8 @@
 import "server-only";
-import { newId, newToken, updateDB } from "./db";
-import type { Parent, Plan } from "./types";
+import { newId, newToken, readDB, updateDB } from "./db";
+import { firestoreEnabled, getFirestore } from "./firebase";
+import { SEED_FAMILY_ID } from "./seed";
+import type { Family, Parent, Plan } from "./types";
 
 // 가족방 만들기 — 운영자 등록(/admin/new)과 자가 가입(/start)이 함께 쓴다
 const str = (v: FormDataEntryValue | null) => (typeof v === "string" ? v.trim() : "");
@@ -85,4 +87,21 @@ export async function createFamily(input: ReturnType<typeof parseFamilyForm>): P
 
   const payerIdx = Math.max(0, input.children.findIndex((c) => c.i === input.payer));
   return { familyId, tokens, payerToken: tokens[payerIdx] };
+}
+
+/** 같은 부모님 번호로 이미 만든 가족방 이름들 — 체험·데모 가족방은 뺀다. 이름만 돌려주고 링크는 주지 않는다. */
+export async function roomsByParentPhone(phone: string): Promise<string[]> {
+  const key = phone.replace(/\D/g, "");
+  if (!key) return [];
+  const real = (f: Family | undefined): f is Family => Boolean(f) && !f!.demo && f!.id !== SEED_FAMILY_ID;
+  let families: (Family | undefined)[];
+  if (firestoreEnabled()) {
+    const fdb = getFirestore();
+    const parents = (await fdb.collection("parents").where("phoneKey", "==", key).get()).docs.map((d) => d.data() as Parent);
+    families = (await Promise.all(parents.map((p) => fdb.collection("families").doc(p.familyId).get()))).map((d) => d.data() as Family | undefined);
+  } else {
+    const db = await readDB();
+    families = db.parents.filter((p) => (p.phoneKey ?? p.phone.replace(/\D/g, "")) === key).map((p) => db.families.find((f) => f.id === p.familyId));
+  }
+  return families.filter(real).map((f) => f.name).slice(0, 3);
 }
