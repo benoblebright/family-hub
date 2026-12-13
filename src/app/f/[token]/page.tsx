@@ -50,8 +50,8 @@ export default async function FamilyPage({
         </h1>
       </div>
 
-      {(welcome || child.payer) && siblings.length > 1 && (
-        <InviteCard origin={origin} me={child} siblings={siblings} familyName={family.name} motherName={parent.name} open={Boolean(welcome)} />
+      {(welcome || child.payer) && (
+        <InviteCard origin={origin} me={child} siblings={siblings} familyName={family.name} motherName={parent.name} open={Boolean(welcome)} canAdd={Boolean(child.payer)} />
       )}
 
       {alerts.slice(0, 2).map((a) => (

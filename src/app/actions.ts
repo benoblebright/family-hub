@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createFamily, parseFamilyForm } from "@/lib/family";
 import { createDemoFamily } from "@/lib/demo";
-import { deletePhotoFiles, findChild, newId, saveAudio, savePhoto, updateDB } from "@/lib/db";
+import { deletePhotoFiles, findChild, newId, newToken, saveAudio, savePhoto, updateDB } from "@/lib/db";
 import { josa, kstDate } from "@/lib/format";
 import { familyNow, processFamily } from "@/lib/checkin";
 
@@ -181,6 +181,34 @@ export async function saveChildSettings(_: FormState, form: FormData): Promise<F
   }, found.family.id);
   revalidatePath(`/f/${token}`, "layout");
   return { ok: true, message: "저장했어요." };
+}
+
+// 함께할 사람 추가: 가족방을 만든 사람이 이름·호칭을 적으면 그 사람 전용 초대 링크가 생긴다
+const MAX_MEMBERS = 8;
+
+export async function addFamilyMember(_: FormState, form: FormData): Promise<FormState> {
+  const token = str(form.get("token"));
+  const found = token ? await findChild(token) : null;
+  if (!found) return { ok: false, message: "링크가 올바르지 않아요." };
+  if (!found.child.payer) return { ok: false, message: "가족방을 만든 사람만 초대할 수 있어요." };
+
+  const name = str(form.get("name"))?.slice(0, 20);
+  if (!name) return { ok: false, message: "초대할 사람의 이름을 적어 주세요." };
+  const role = (str(form.get("role")) ?? name).slice(0, 10);
+
+  const result = await updateDB((db) => {
+    const members = db.children.filter((c) => c.familyId === found.family.id);
+    if (members.length >= MAX_MEMBERS) return "full";
+    if (members.some((c) => c.name === name)) return "dup";
+    // 전화번호는 받지 않는다 — 초대는 링크를 직접 보내는 방식이라 문자가 나가지 않는다
+    db.children.push({ id: newId(), familyId: found.family.id, name, role, token: newToken(), notify: { weekly: true, questions: true } });
+    return "ok";
+  }, found.family.id);
+  if (result === "full") return { ok: false, message: `한 가족방에는 ${MAX_MEMBERS}명까지 함께할 수 있어요.` };
+  if (result === "dup") return { ok: false, message: `${name}님은 이미 가족방에 있어요.` };
+
+  revalidatePath(`/f/${token}`, "layout");
+  return { ok: true, message: `${name}님 초대 링크를 만들었어요. 위에서 문구를 복사해 보내 주세요.` };
 }
 
 // 자가 가입: 가족방 만들기 → 만든 사람의 가족 홈으로 (R2-1 ~ R2-3)
