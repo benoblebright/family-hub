@@ -2,6 +2,7 @@ import { Icon } from "@/components/Icon";
 import Link from "next/link";
 import { PLANS, won } from "@/lib/plans";
 import { LeadForm } from "@/components/LeadForm";
+import { MyRooms } from "@/components/MyRooms";
 import { startDemo } from "@/app/actions";
 
 const STEPS = [
@@ -39,6 +40,9 @@ export default function Landing() {
           지금 우리 가족방 만들기
         </Link>
       </header>
+
+      {/* 이 브라우저로 들어갔던 가족방이 있을 때만 보인다 */}
+      <MyRooms />
 
       <h2 className="section-title">어떻게 시작할까요?</h2>
       <div className="entry-grid">

@@ -400,4 +400,12 @@ details.card summary::-webkit-details-marker { display: none; }
 .entry > .ms { color: var(--sub); }
 .entry-icon { width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; background: var(--accent-soft); color: var(--on-accent-soft); flex-shrink: 0; }
 .entry-icon .ms { font-size: 26px; }
+/* 첫 화면 "내 가족방으로 돌아가기": 링크 + 지우기 버튼 */
+.myroom { padding: 8px 8px 8px 18px; gap: 4px; }
+.myroom:hover { box-shadow: var(--shadow-2); }
+.myroom-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 8px 0; text-decoration: none; color: inherit; }
+.myroom-link > .ms { color: var(--sub); }
+.myroom-link .grow { flex: 1; min-width: 0; }
+.myroom .icon-btn { border: 0; background: none; cursor: pointer; flex-shrink: 0; }
+.myroom .icon-btn:hover { background: var(--card-2); }
 .entry-button { width: 100%; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; letter-spacing: inherit; }

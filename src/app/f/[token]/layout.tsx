@@ -4,6 +4,7 @@ import { findChildCached } from "@/lib/db";
 import { SEED_FAMILY_ID } from "@/lib/seed";
 import { FamilyNav } from "@/components/FamilyNav";
 import { Icon } from "@/components/Icon";
+import { RememberRoom } from "@/components/MyRooms";
 
 // 가족방 영역: 상단 바(가족방 이름·설정) + 하단 탭(홈·질문·우체통·가족신문·엄마 폰)
 export default async function FamilyLayout({ children, params }: { children: React.ReactNode; params: Promise<{ token: string }> }) {
@@ -51,6 +52,8 @@ export default async function FamilyLayout({ children, params }: { children: Rea
           </div>
         )}
       </header>
+      {/* 다음에 첫 화면에서 돌아올 수 있게 이 브라우저에 기억한다 — 곧 사라지는 체험·데모 가족방은 빼고 */}
+      {!isDemo && <RememberRoom token={token} family={family.name} who={`${child.role === child.name ? "" : `${child.role} `}${child.name}`} />}
       <main className="wrap has-nav">{children}</main>
       <FamilyNav token={token} badges={badges} />
     </>
