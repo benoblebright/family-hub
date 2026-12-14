@@ -69,7 +69,7 @@ export default async function FamilyPage({
       <section className="card">
         <h2>
           <Icon name="wb_sunny" /> 오늘 {parent.name} 안부
-          <span className={`tag ${todayCheckin?.answer === 3 || todayCheckin?.callResult === "missed" ? "warn" : todayCheckin?.answer || todayCheckin?.callResult === "answered" || todayCheckin?.heardAt ? "ok" : "gray"}`}>
+          <span className={`tag ${todayCheckin?.answer === 3 || (!todayCheckin?.answer && todayCheckin?.callResult === "missed") ? "warn" : todayCheckin?.answer || todayCheckin?.callResult === "answered" || todayCheckin?.heardAt ? "ok" : "gray"}`}>
             {!todayCheckin
               ? `${kstAt(today, parent.checkinTime ?? "09:00").getTime() > now ? "오늘" : "내일"} ${parent.checkinTime ?? "09:00"} 문자 예정`
               : todayCheckin.answer
