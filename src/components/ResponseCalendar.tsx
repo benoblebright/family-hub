@@ -12,6 +12,7 @@ function mark(c?: Checkin): [string, string, string] {
   if (c.answer === 3) return ["a3", "sentiment_dissatisfied", "별로"];
   if (c.callResult === "answered") return ["a1", "phone_callback", "확인콜로 확인"];
   if (c.callResult === "missed") return ["miss", "phone_missed", "무응답 → 모두에게 알림"];
+  if (c.heardAt) return ["a2", "sms", "문자로 연락됨"];
   return ["", "hourglass_top", "답 기다리는 중"];
 }
 

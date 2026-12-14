@@ -69,7 +69,7 @@ export default async function FamilyPage({
       <section className="card">
         <h2>
           <Icon name="wb_sunny" /> 오늘 {parent.name} 안부
-          <span className={`tag ${todayCheckin?.answer === 3 || todayCheckin?.callResult === "missed" ? "warn" : todayCheckin?.answer || todayCheckin?.callResult === "answered" ? "ok" : "gray"}`}>
+          <span className={`tag ${todayCheckin?.answer === 3 || todayCheckin?.callResult === "missed" ? "warn" : todayCheckin?.answer || todayCheckin?.callResult === "answered" || todayCheckin?.heardAt ? "ok" : "gray"}`}>
             {!todayCheckin
               ? `${kstAt(today, parent.checkinTime ?? "09:00").getTime() > now ? "오늘" : "내일"} ${parent.checkinTime ?? "09:00"} 문자 예정`
               : todayCheckin.answer
@@ -78,7 +78,9 @@ export default async function FamilyPage({
                   ? "확인콜로 확인"
                   : todayCheckin.callResult === "missed"
                     ? "응답 없음"
-                    : "답 기다리는 중"}
+                    : todayCheckin.heardAt
+                      ? "문자로 연락됨"
+                      : "답 기다리는 중"}
           </span>
         </h2>
         <ResponseCalendar checkins={checkins} today={today} />

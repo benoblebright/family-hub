@@ -104,6 +104,7 @@ export interface Checkin {
   answer?: 1 | 2 | 3;
   answeredAt?: string;
   alertedAt?: string;
+  heardAt?: string; // 답은 아니어도 부모님이 문자를 보내신 시각 — 그날 재문자·확인콜·알림을 멈춘다
 }
 
 // 시뮬레이터 이벤트 로그 (문자·전화·가족 알림)

@@ -36,6 +36,19 @@ export function pushEvent(db: DB, familyId: string, at: number, kind: SimEvent["
   return event;
 }
 
+/** 안부 답으로 읽을 수 있는 문자인가 — "1", "1번", "1 좋아 운동 다녀왔어", "좋아요" 같은 답을 받아 준다 (물음표가 있으면 질문) */
+export function moodOf(text: string): 1 | 2 | 3 | null {
+  const t = text.trim().replace(/[１-３]/g, (x) => String(x.charCodeAt(0) - 0xff10));
+  if (/[?？]/.test(t)) return null;
+  const m = t.match(/^([1-3])(?:번|(?=$|[\s.,!~…]|좋|그냥|그저|별로))/);
+  if (m) return Number(m[1]) as 1 | 2 | 3;
+  if (t.length > 20) return null; // 숫자 없이 말로만 답한 경우는 짧은 문자만 답으로 본다
+  if (/^(좋아|좋음|좋다|좋네|좋습)/.test(t)) return 1;
+  if (/^(그냥|그저 그)/.test(t)) return 2;
+  if (/^(별로|안\s?좋)/.test(t)) return 3;
+  return null;
+}
+
 const momName = (db: DB, familyId: string) => db.parents.find((p) => p.familyId === familyId)?.name ?? "엄마";
 
 /** 답을 기다리는 오늘(또는 가장 최근) 안부 문자 */
@@ -70,7 +83,7 @@ export function tick(db: DB, familyId: string, now: number) {
   }
 
   // 2) 답이 없는 안부 문자: 재문자 → 확인콜 → 가족 알림
-  for (const c of db.checkins.filter((x) => x.familyId === familyId && !x.answer && !x.callResult)) {
+  for (const c of db.checkins.filter((x) => x.familyId === familyId && !x.answer && !x.callResult && !x.heardAt)) {
     const sent = new Date(c.sentAt).getTime();
     if (realtime && now - sent > DAY) continue; // 하루 넘게 밀린 안부 문자는 뒤늦게 재문자·알림하지 않는다
     if (!c.resentAt && now >= sent + RULES.resendAfterMin * MIN) {
@@ -102,7 +115,10 @@ export function momSms(db: DB, familyId: string, text: string, now: number): { q
   const last = db.events.filter((e) => e.familyId === familyId && e.kind === "sms_in").at(-1);
   if (last && last.text === t && now - new Date(last.at).getTime() < 15_000) return {};
   pushEvent(db, familyId, now, "sms_in", t);
-  const n = /^[1-3１-３]$/.test(t) ? (Number(t.replace(/[１-３]/, (x) => String(x.charCodeAt(0) - 0xff10))) as 1 | 2 | 3) : null;
+  const waiting = openCheckin(db, familyId, now);
+  // 숫자 한 글자는 언제나 안부 답. "1 좋아 운동 다녀왔어"처럼 말을 덧붙인 답은 답을 기다리는 안부 문자가 있을 때만 답으로 읽는다
+  const bare = /^[1-3１-３]$/.test(t) ? moodOf(t) : null;
+  const n = bare ?? (waiting ? moodOf(t) : null);
 
   if (n) {
     const c = openCheckin(db, familyId, now);
@@ -127,6 +143,8 @@ export function momSms(db: DB, familyId: string, text: string, now: number): { q
     return {};
   }
 
+  // 답은 아니어도 문자를 보내셨으니 연락은 닿은 것 — 오늘 재문자·확인콜·무응답 알림은 멈춘다
+  if (waiting) waiting.heardAt = iso(now);
   pushEvent(db, familyId, now, "sms_out", "[가족방] 가족방 사람들에게 물어볼게요. 답이 모이면 문자로 알려드릴게요.");
   return { question: t };
 }
