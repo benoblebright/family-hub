@@ -3,6 +3,7 @@ import { newId, newToken, readDB, updateDB } from "./db";
 import { firestoreEnabled, getFirestore } from "./firebase";
 import { SEED_FAMILY_ID } from "./seed";
 import type { Family, Parent, Plan } from "./types";
+import { digits, isPhone, voxEnabled } from "./vox";
 
 // 가족방 만들기 — 운영자 등록(/admin/new)과 자가 가입(/start)이 함께 쓴다
 const str = (v: FormDataEntryValue | null) => (typeof v === "string" ? v.trim() : "");
@@ -36,10 +37,35 @@ export function parseFamilyForm(form: FormData) {
   };
 }
 
-export async function createFamily(input: ReturnType<typeof parseFamilyForm>): Promise<NewFamilyResult> {
+// 2026-12-20(한국 시간)까지는 직접 만든 가족방도 만들자마자 실제 발송을 켠다 — 그 뒤에는 다시 운영자가 켜야 나간다
+const AUTO_LIVE_UNTIL = Date.parse("2026-12-21T00:00:00+09:00");
+const AUTO_LIVE_MAX = 30; // 실제 발송 중인 가족방이 이만큼이면 자동으로는 더 켜지 않는다 (장난·오남용 대비)
+
+/** 새 가족방을 만들자마자 실제 발송을 켜도 되는가 — 같은 부모님 번호로 이미 발송 중인 방이 있으면 겹치지 않게 켜지 않는다 */
+async function canAutoLive(phone: string): Promise<boolean> {
+  if (Date.now() >= AUTO_LIVE_UNTIL || !voxEnabled() || !isPhone(phone)) return false;
+  const key = digits(phone);
+  let lives: Family[];
+  let sameNumber: Parent[];
+  if (firestoreEnabled()) {
+    const fdb = getFirestore();
+    lives = (await fdb.collection("families").where("live", "==", true).get()).docs.map((d) => d.data() as Family);
+    sameNumber = (await fdb.collection("parents").where("phoneKey", "==", key).get()).docs.map((d) => d.data() as Parent);
+  } else {
+    const db = await readDB();
+    lives = db.families.filter((f) => f.live);
+    sameNumber = db.parents.filter((p) => (p.phoneKey ?? digits(p.phone)) === key);
+  }
+  lives = lives.filter((f) => !f.demo);
+  if (lives.length >= AUTO_LIVE_MAX) return false;
+  return !sameNumber.some((p) => lives.some((f) => f.id === p.familyId));
+}
+
+export async function createFamily(input: ReturnType<typeof parseFamilyForm>, opts: { autoLive?: boolean } = {}): Promise<NewFamilyResult> {
   const familyId = newId();
   const now = new Date().toISOString();
   const tokens = input.children.map(() => newToken());
+  const live = opts.autoLive ? await canAutoLive(input.parentPhone) : false;
 
   await updateDB((db) => {
     db.families.push({
@@ -50,13 +76,14 @@ export async function createFamily(input: ReturnType<typeof parseFamilyForm>): P
       createdAt: now,
       simOffsetMin: 0,
       lastTick: now,
+      ...(live ? { live: true, liveSince: now } : {}),
     });
     db.parents.push({
       id: newId(),
       familyId,
       name: input.parentName,
       phone: input.parentPhone,
-      phoneKey: input.parentPhone.replace(/\D/g, "") || undefined,
+      phoneKey: (live ? digits(input.parentPhone) : input.parentPhone.replace(/\D/g, "")) || undefined,
       phoneType: input.phoneType,
       checkinTime: input.checkinTime,
       callTimes: input.callTimes,

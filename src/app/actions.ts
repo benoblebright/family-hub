@@ -224,7 +224,7 @@ export async function startFamily(_: FormState, form: FormData): Promise<FormSta
     const rooms = await roomsByParentPhone(input.parentPhone);
     if (rooms.length > 0) return { ok: false, message: "", rooms, dupKey: phoneKey };
   }
-  const { payerToken } = await createFamily({ ...input, payer: 0 });
+  const { payerToken } = await createFamily({ ...input, payer: 0 }, { autoLive: true });
   redirect(`/f/${payerToken}?welcome=1`);
 }
 
